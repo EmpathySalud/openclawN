@@ -5,7 +5,7 @@ import { isProxyReasoningUnsupportedModelHint } from "../../plugin-sdk/provider-
 import { resolveProviderRequestPolicy } from "../provider-attribution.js";
 import { resolveProviderRequestPolicyConfig } from "../provider-request-config.js";
 import { applyAnthropicEphemeralCacheControlMarkers } from "./anthropic-cache-control-payload.js";
-import { isAnthropicModelRef } from "./anthropic-family-cache-semantics.js";
+import { isAnthropicModelRef, isDeepInfraAnthropicModelRef } from "./anthropic-family-cache-semantics.js";
 import { streamWithPayloadPatch } from "./stream-payload-utils.js";
 const KILOCODE_FEATURE_HEADER = "X-KILOCODE-FEATURE";
 const KILOCODE_FEATURE_DEFAULT = "openclaw";
@@ -56,27 +56,18 @@ function normalizeProxyReasoningPayload(payload: unknown, thinkingLevel?: ThinkL
   }
 }
 
-export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+export function createSystemCacheWrapper(
+  baseStreamFn: StreamFn | undefined,
+  isEligible: (provider: string, modelId: string) => boolean,
+): StreamFn {
   const underlying = baseStreamFn ?? streamSimple;
   return (model, context, options) => {
     const provider = typeof model.provider === "string" ? model.provider : undefined;
     const modelId = typeof model.id === "string" ? model.id : undefined;
-    // Keep OpenRouter-specific cache markers on verified OpenRouter routes
-    // (or the provider's default route), but not on arbitrary OpenAI proxies.
-    const endpointClass = resolveProviderRequestPolicy({
-      provider,
-      api: typeof model.api === "string" ? model.api : undefined,
-      baseUrl: typeof model.baseUrl === "string" ? model.baseUrl : undefined,
-      capability: "llm",
-      transport: "stream",
-    }).endpointClass;
     if (
+      !provider ||
       !modelId ||
-      !isAnthropicModelRef(modelId) ||
-      !(
-        endpointClass === "openrouter" ||
-        (endpointClass === "default" && provider?.trim().toLowerCase() === "openrouter")
-      )
+      !isEligible(provider, modelId)
     ) {
       return underlying(model, context, options);
     }
@@ -85,6 +76,27 @@ export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | unde
       applyAnthropicEphemeralCacheControlMarkers(payloadObj);
     });
   };
+}
+
+function isOpenRouterAnthropicEligible(provider: string, modelId: string): boolean {
+  const endpointClass = resolveProviderRequestPolicy({
+    provider,
+    capability: "llm",
+    transport: "stream",
+  }).endpointClass;
+  return (
+    isAnthropicModelRef(modelId) &&
+    (endpointClass === "openrouter" ||
+      (endpointClass === "default" && provider.trim().toLowerCase() === "openrouter"))
+  );
+}
+
+export function createOpenRouterSystemCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+  return createSystemCacheWrapper(baseStreamFn, isOpenRouterAnthropicEligible);
+}
+
+export function createDeepInfraSystemCacheWrapper(baseStreamFn: StreamFn | undefined): StreamFn {
+  return createSystemCacheWrapper(baseStreamFn, isDeepInfraAnthropicModelRef);
 }
 
 export function createOpenRouterWrapper(
@@ -119,6 +131,23 @@ export function createOpenRouterWrapper(
 
 export function isProxyReasoningUnsupported(modelId: string): boolean {
   return isProxyReasoningUnsupportedModelHint(modelId);
+}
+
+export function createDeepInfraWrapper(
+  baseStreamFn: StreamFn | undefined,
+  thinkingLevel?: ThinkLevel,
+): StreamFn {
+  const underlying = baseStreamFn ?? streamSimple;
+  return (model, context, options) => {
+    const onPayload = options?.onPayload;
+    return underlying(model, context, {
+      ...options,
+      onPayload: (payload) => {
+        normalizeProxyReasoningPayload(payload, thinkingLevel);
+        return onPayload?.(payload, model);
+      },
+    });
+  };
 }
 
 export function createKilocodeWrapper(
