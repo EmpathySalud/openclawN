@@ -1,10 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { LookupFn } from "../../infra/net/ssrf.js";
+import * as ssrf from "../../infra/net/ssrf.js";
 import { type FetchMock, withFetchPreconnect } from "../../test-utils/fetch-mock.js";
 import { makeFetchHeaders } from "./web-fetch.test-harness.js";
 import "./web-fetch.test-mocks.js";
 
 const lookupMock = vi.fn();
+const resolvePinnedHostname = ssrf.resolvePinnedHostname;
 
 function redirectResponse(location: string): Response {
   return {
@@ -32,33 +33,23 @@ function setMockFetch(
   return fetchSpy;
 }
 
-async function createWebFetchToolForTest(params?: { firecrawlApiKey?: string }) {
+async function createWebFetchToolForTest(params?: {
+  firecrawl?: { enabled?: boolean; apiKey?: string };
+  ssrfPolicy?: { allowRfc2544BenchmarkRange?: boolean };
+}) {
   const { createWebFetchTool } = await import("./web-tools.js");
   return createWebFetchTool({
     config: {
-      plugins: params?.firecrawlApiKey
-        ? {
-            entries: {
-              firecrawl: {
-                config: {
-                  webFetch: {
-                    apiKey: params.firecrawlApiKey,
-                  },
-                },
-              },
-            },
-          }
-        : undefined,
       tools: {
         web: {
           fetch: {
             cacheTtlMinutes: 0,
-            ...(params?.firecrawlApiKey ? { provider: "firecrawl" } : {}),
+            ssrfPolicy: params?.ssrfPolicy,
+            firecrawl: params?.firecrawl ?? { enabled: false },
           },
         },
       },
     },
-    lookupFn: lookupMock as unknown as LookupFn,
   });
 }
 
@@ -74,19 +65,21 @@ describe("web_fetch SSRF protection", () => {
   const priorFetch = global.fetch;
 
   beforeEach(() => {
-    vi.stubEnv("FIRECRAWL_API_KEY", "");
+    vi.spyOn(ssrf, "resolvePinnedHostname").mockImplementation((hostname) =>
+      resolvePinnedHostname(hostname, lookupMock),
+    );
   });
 
   afterEach(() => {
     global.fetch = priorFetch;
     lookupMock.mockClear();
-    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
   });
 
   it("blocks localhost hostnames before fetch/firecrawl", async () => {
     const fetchSpy = setMockFetch();
     const tool = await createWebFetchToolForTest({
-      firecrawlApiKey: "firecrawl-test", // pragma: allowlist secret
+      firecrawl: { apiKey: "firecrawl-test" }, // pragma: allowlist secret
     });
 
     await expectBlockedUrl(tool, "http://localhost/test", /Blocked hostname/i);
@@ -128,7 +121,7 @@ describe("web_fetch SSRF protection", () => {
       redirectResponse("http://127.0.0.1/secret"),
     );
     const tool = await createWebFetchToolForTest({
-      firecrawlApiKey: "firecrawl-test", // pragma: allowlist secret
+      firecrawl: { apiKey: "firecrawl-test" }, // pragma: allowlist secret
     });
 
     await expectBlockedUrl(tool, "https://example.com", /private|internal|blocked/i);
@@ -147,4 +140,29 @@ describe("web_fetch SSRF protection", () => {
       extractor: "raw",
     });
   });
+
+  it("allows RFC2544 benchmark-range URLs only when web_fetch ssrfPolicy opts in", async () => {
+    const url = "http://198.18.0.153/file";
+
+    const deniedTool = await createWebFetchToolForTest();
+    await expectBlockedUrl(deniedTool, url, /private|internal|blocked/i);
+
+    const fetchSpy = setMockFetch().mockResolvedValue(textResponse("benchmark ok"));
+    const allowedTool = await createWebFetchToolForTest({
+      ssrfPolicy: { allowRfc2544BenchmarkRange: true },
+    });
+
+    const allowed = await allowedTool?.execute?.("call", { url });
+    expect(allowed?.details).toMatchObject({
+      status: 200,
+      extractor: "raw",
+    });
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // A stricter tool instance must still block the same URL instead of reusing
+    // the permissive-policy cache entry.
+    const stricterTool = await createWebFetchToolForTest();
+    await expectBlockedUrl(stricterTool, url, /private|internal|blocked/i);
+  });
+
 });
