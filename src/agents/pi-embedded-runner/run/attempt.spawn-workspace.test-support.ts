@@ -61,7 +61,7 @@ const hoisted = vi.hoisted((): AttemptSpawnWorkspaceHoisted => {
   const resolveSandboxContextMock = vi.fn();
   const installToolResultContextGuardMock = vi.fn(() => () => {});
   const flushPendingToolResultsAfterIdleMock = vi.fn(async () => {});
-  const releaseWsSessionMock = vi.fn(() => {});
+  const releaseWsSessionMock = vi.fn((_: string) => {});
   const subscribeEmbeddedPiSessionMock = vi.fn<SubscribeEmbeddedPiSessionFn>(
     (_params) =>
       ({
@@ -299,7 +299,7 @@ vi.mock("../extra-params.js", async () => {
 
 vi.mock("../../openai-ws-stream.js", () => ({
   createOpenAIWebSocketStreamFn: vi.fn(),
-  releaseWsSession: (...args: unknown[]) => hoisted.releaseWsSessionMock(...args),
+  releaseWsSession: (sessionId: string) => hoisted.releaseWsSessionMock(sessionId),
 }));
 
 vi.mock("../../anthropic-payload-log.js", () => ({
@@ -507,6 +507,15 @@ vi.mock("./compaction-timeout.js", () => ({
 vi.mock("./history-image-prune.js", () => ({
   pruneProcessedHistoryImages: <T>(messages: T) => messages,
 }));
+
+let runEmbeddedAttemptPromise:
+  | Promise<typeof import("./attempt.js").runEmbeddedAttempt>
+  | undefined;
+
+export async function loadRunEmbeddedAttempt() {
+  runEmbeddedAttemptPromise ??= import("./attempt.js").then((mod) => mod.runEmbeddedAttempt);
+  return await runEmbeddedAttemptPromise;
+}
 
 export type MutableSession = {
   sessionId: string;
