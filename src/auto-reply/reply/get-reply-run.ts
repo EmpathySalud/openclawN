@@ -512,6 +512,10 @@ export async function runPreparedReply(
     }
   }
   const authProfileIdSource = preparedSessionState.sessionEntry?.authProfileOverrideSource;
+  const exactModelSelection = Boolean(
+    preparedSessionState.sessionEntry?.providerOverride?.trim() ||
+      preparedSessionState.sessionEntry?.modelOverride?.trim(),
+  );
   const followupRun = {
     prompt: queuedBody,
     messageId: sessionCtx.MessageSidFull ?? sessionCtx.MessageSid,
@@ -550,6 +554,7 @@ export async function runPreparedReply(
       skillsSnapshot,
       provider,
       model,
+      exactModelSelection,
       authProfileId,
       authProfileIdSource,
       thinkLevel: resolvedThinkLevel,
