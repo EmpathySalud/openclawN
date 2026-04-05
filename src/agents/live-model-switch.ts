@@ -42,15 +42,11 @@ export function resolveLiveSessionModelSelection(params: {
     providerOverride: entry?.providerOverride,
     modelOverride: entry?.modelOverride,
   });
-  const normalizedOverride =
-    normalizedSelection?.providerOverride && normalizedSelection.modelOverride
-      ? {
-          provider: normalizedSelection.providerOverride,
-          model: normalizedSelection.modelOverride,
-        }
-      : null;
-  const overrideSelection =
-    normalizedOverride ??
+  const overrideSelection = resolvePersistedModelRef({
+    defaultProvider: defaultModelRef.provider,
+    overrideProvider: normalizedSelection.providerOverride,
+    overrideModel: normalizedSelection.modelOverride,
+  }) ??
     resolvePersistedModelRef({
       defaultProvider: defaultModelRef.provider,
       overrideProvider: entry?.providerOverride,
