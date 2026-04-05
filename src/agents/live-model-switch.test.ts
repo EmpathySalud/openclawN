@@ -26,11 +26,15 @@ vi.mock("./pi-embedded-runner/runs.js", () => ({
     state.consumeEmbeddedRunModelSwitchMock(...args),
 }));
 
-vi.mock("./model-selection.js", () => ({
-  resolveDefaultModelForAgent: (...args: unknown[]) =>
-    state.resolveDefaultModelForAgentMock(...args),
-  resolvePersistedModelRef: (...args: unknown[]) => state.resolvePersistedModelRefMock(...args),
-}));
+vi.mock("./model-selection.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./model-selection.js")>();
+  return {
+    ...actual,
+    resolveDefaultModelForAgent: (...args: unknown[]) =>
+      state.resolveDefaultModelForAgentMock(...args),
+    resolvePersistedModelRef: (...args: unknown[]) => state.resolvePersistedModelRefMock(...args),
+  };
+});
 
 vi.mock("../config/sessions/store.js", () => ({
   loadSessionStore: (...args: unknown[]) => state.loadSessionStoreMock(...args),
