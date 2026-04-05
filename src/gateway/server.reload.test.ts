@@ -3,6 +3,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveMainSessionKeyFromConfig } from "../config/sessions.js";
 import { drainSystemEvents } from "../infra/system-events.js";
+import { getActiveSecretsRuntimeSnapshot } from "../secrets/runtime.js";
 import {
   connectOk,
   installGatewayTestHooks,
@@ -169,6 +170,7 @@ describe("gateway hot reload", () => {
   let prevSkipProviders: string | undefined;
   let prevOpenAiApiKey: string | undefined;
   let prevGeminiApiKey: string | undefined;
+  let prevDiscordBotToken: string | undefined;
 
   beforeEach(() => {
     prevSkipChannels = process.env.OPENCLAW_SKIP_CHANNELS;
@@ -176,6 +178,7 @@ describe("gateway hot reload", () => {
     prevSkipProviders = process.env.OPENCLAW_SKIP_PROVIDERS;
     prevOpenAiApiKey = process.env.OPENAI_API_KEY;
     prevGeminiApiKey = process.env.GEMINI_API_KEY;
+    prevDiscordBotToken = process.env.DISCORD_BOT_TOKEN;
     process.env.OPENCLAW_SKIP_CHANNELS = "0";
     delete process.env.OPENCLAW_SKIP_GMAIL_WATCHER;
     delete process.env.OPENCLAW_SKIP_PROVIDERS;
@@ -207,6 +210,11 @@ describe("gateway hot reload", () => {
     } else {
       process.env.GEMINI_API_KEY = prevGeminiApiKey;
     }
+    if (prevDiscordBotToken === undefined) {
+      delete process.env.DISCORD_BOT_TOKEN;
+    } else {
+      process.env.DISCORD_BOT_TOKEN = prevDiscordBotToken;
+    }
   });
 
   async function writeEnvRefConfig() {
@@ -217,6 +225,34 @@ describe("gateway hot reload", () => {
             baseUrl: "https://api.openai.com/v1",
             apiKey: { source: "env", provider: "default", id: "OPENAI_API_KEY" },
             models: [],
+          },
+        },
+      },
+    });
+  }
+
+  async function writeChannelEnvRefConfig() {
+    await writeConfigFile({
+      channels: {
+        discord: {
+          token: { source: "env", provider: "default", id: "DISCORD_BOT_TOKEN" },
+        },
+      },
+    });
+  }
+
+  async function writeChannelEnvRefAllowlistViolationConfig() {
+    await writeConfigFile({
+      channels: {
+        discord: {
+          token: { source: "env", provider: "default", id: "DISCORD_BOT_TOKEN" },
+        },
+      },
+      secrets: {
+        providers: {
+          default: {
+            source: "env",
+            allowlist: ["SOME_OTHER_TOKEN"],
           },
         },
       },
@@ -556,6 +592,72 @@ describe("gateway hot reload", () => {
     );
   });
 
+  it("degrades startup when active channel secret refs are unresolved", async () => {
+    await writeChannelEnvRefConfig();
+    delete process.env.DISCORD_BOT_TOKEN;
+
+    await withGatewayServer(async () => {
+      const snapshot = getActiveSecretsRuntimeSnapshot();
+      // sourceConfig matches the degraded runtime (enabled: false) so that the
+      // writeConfigFile merge-patch invariant holds during degraded operation.
+      expect(snapshot?.sourceConfig.channels?.discord).toMatchObject({
+        enabled: false,
+        token: { source: "env", provider: "default", id: "DISCORD_BOT_TOKEN" },
+      });
+      // config reflects the actual degraded runtime state.
+      expect(snapshot?.config.channels?.discord).toMatchObject({
+        enabled: false,
+        token: { source: "env", provider: "default", id: "DISCORD_BOT_TOKEN" },
+      });
+      // recoveryConfig preserves the original config so secrets.reload can
+      // recover disabled channels once their secrets become available.
+      expect(snapshot?.recoveryConfig?.channels?.discord).toMatchObject({
+        token: { source: "env", provider: "default", id: "DISCORD_BOT_TOKEN" },
+      });
+      expect(
+        (snapshot?.recoveryConfig?.channels?.discord as Record<string, unknown> | undefined)
+          ?.enabled,
+      ).not.toBe(false);
+    });
+  });
+
+  it("recovers degraded channel via secrets.reload once secret becomes available", async () => {
+    await writeChannelEnvRefConfig();
+    delete process.env.DISCORD_BOT_TOKEN;
+
+    const { server, ws } = await startServerWithClient();
+    try {
+      await connectOk(ws);
+
+      // Confirm degraded state before recovery.
+      const degradedSnapshot = getActiveSecretsRuntimeSnapshot();
+      expect(degradedSnapshot?.config.channels?.discord).toMatchObject({ enabled: false });
+      expect(degradedSnapshot?.recoveryConfig?.channels?.discord).toBeDefined();
+
+      // Simulate secret becoming available and trigger reload.
+      process.env.DISCORD_BOT_TOKEN = "discord-bot-token"; // pragma: allowlist secret
+      const reload = await rpcReq<{ warningCount: number }>(ws, "secrets.reload", {});
+      expect(reload.ok).toBe(true);
+
+      // After reload the channel should be active and recoveryConfig cleared.
+      const recoveredSnapshot = getActiveSecretsRuntimeSnapshot();
+      expect(recoveredSnapshot?.config.channels?.discord).not.toMatchObject({ enabled: false });
+      expect(recoveredSnapshot?.recoveryConfig).toBeUndefined();
+    } finally {
+      ws.close();
+      await server.close();
+    }
+  });
+
+  it("fails startup when an active channel env ref violates provider allowlist policy", async () => {
+    await writeChannelEnvRefAllowlistViolationConfig();
+    process.env.DISCORD_BOT_TOKEN = "discord-token";
+
+    await expect(withGatewayServer(async () => {})).rejects.toThrow(
+      /Startup failed: required secrets are unavailable\..*Environment variable "DISCORD_BOT_TOKEN" is not allowlisted/s,
+    );
+  });
+
   it("fails startup when an active exec ref id contains traversal segments", async () => {
     await writeGatewayTraversalExecRefConfig();
     const previousGatewayAuth = testState.gatewayAuth;
@@ -618,6 +720,7 @@ describe("gateway hot reload", () => {
       const onHotReload = hoisted.getOnHotReload();
       expect(onHotReload).toBeTypeOf("function");
       const sessionKey = resolveMainSessionKeyFromConfig();
+      expect(drainSystemEvents(sessionKey)).toEqual([]);
       const plan = {
         changedPaths: ["models.providers.openai.apiKey"],
         restartGateway: false,
