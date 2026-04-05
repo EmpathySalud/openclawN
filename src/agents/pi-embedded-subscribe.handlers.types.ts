@@ -73,6 +73,10 @@ export type EmbeddedPiSubscribeState = {
   pendingToolMediaUrls: string[];
   pendingToolAudioAsVoice: boolean;
   deterministicApprovalPromptSent: boolean;
+  executionIntentReplyBlocked: boolean;
+  executionIntentFallbackSent: boolean;
+  currentAssistantMessageHasToolActivity: boolean;
+  pendingToolActivityForNextAssistantMessage: boolean;
   lastAssistant?: AgentMessage;
 };
 
@@ -121,6 +125,9 @@ export type EmbeddedPiSubscribeContext = {
   getUsageTotals: () => NormalizedUsage | undefined;
   getCompactionCount: () => number;
   emitBlockReply: (payload: BlockReplyPayload) => void;
+  hasToolActivityForAssistantReply: () => boolean;
+  markUnbackedExecutionIntentReply: (text: string) => boolean;
+  replaceCurrentAssistantMessageText: (text: string) => void;
 };
 
 /**
@@ -156,6 +163,10 @@ export type ToolHandlerState = Pick<
   | "messagingToolSentTargets"
   | "successfulCronAdds"
   | "deterministicApprovalPromptSent"
+  | "executionIntentReplyBlocked"
+  | "executionIntentFallbackSent"
+  | "currentAssistantMessageHasToolActivity"
+  | "pendingToolActivityForNextAssistantMessage"
 >;
 
 export type ToolHandlerContext = {

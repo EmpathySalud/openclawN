@@ -13,6 +13,10 @@ export function createBaseToolHandlerState() {
     messagingToolSentMediaUrls: [] as string[],
     messagingToolSentTargets: [] as unknown[],
     deterministicApprovalPromptSent: false,
+    executionIntentReplyBlocked: false,
+    executionIntentFallbackSent: false,
+    currentAssistantMessageHasToolActivity: false,
+    pendingToolActivityForNextAssistantMessage: false,
     blockBuffer: "",
   };
 }
