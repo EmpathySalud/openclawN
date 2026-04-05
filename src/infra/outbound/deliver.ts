@@ -2,6 +2,7 @@ import {
   resolveSendableOutboundReplyParts,
   sendMediaWithLeadingCaption,
 } from "openclaw/plugin-sdk/reply-payload";
+import { resolveSandboxRuntimeStatus } from "../../agents/sandbox/runtime-status.js";
 import {
   chunkByParagraph,
   chunkMarkdownTextWithMode,
@@ -577,10 +578,18 @@ async function deliverOutboundPayloadsCore(
   const accountId = params.accountId;
   const deps = params.deps;
   const abortSignal = params.abortSignal;
+  const sandboxSessionKey = params.session?.key ?? params.mirror?.sessionKey;
+  const ignoreConfiguredRoots = sandboxSessionKey
+    ? resolveSandboxRuntimeStatus({
+        cfg,
+        sessionKey: sandboxSessionKey,
+      }).sandboxed
+    : false;
   const mediaAccess = resolveAgentScopedOutboundMediaAccess({
     cfg,
     agentId: params.session?.agentId ?? params.mirror?.agentId,
     mediaSources: collectPayloadMediaSources(payloads),
+    ignoreConfiguredRoots,
   });
   const results: OutboundDeliveryResult[] = [];
   const handler = await createChannelHandler({
