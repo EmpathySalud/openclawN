@@ -4,6 +4,7 @@ import { isSilentReplyText, SILENT_REPLY_TOKEN } from "../auto-reply/tokens.js";
 import { loadConfig } from "../config/config.js";
 import { type AgentEventPayload, getAgentRunContext } from "../infra/agent-events.js";
 import { resolveHeartbeatVisibility } from "../infra/heartbeat-visibility.js";
+import { appendUniqueSuffix } from "../shared/text/join-segments.js";
 import { stripInlineDirectiveTagsForDisplay } from "../utils/directive-tags.js";
 import { loadGatewaySessionRow } from "./server-chat.load-gateway-session-row.runtime.js";
 import { persistGatewaySessionLifecycleEvent } from "./server-chat.persist-session-lifecycle.runtime.js";
@@ -92,31 +93,16 @@ function isSilentReplyLeadFragment(text: string): boolean {
   return SILENT_REPLY_TOKEN.startsWith(normalized);
 }
 
-function appendUniqueSuffix(base: string, suffix: string): string {
-  if (!suffix) {
-    return base;
-  }
-  if (!base) {
-    return suffix;
-  }
-  if (base.endsWith(suffix)) {
-    return base;
-  }
-  const maxOverlap = Math.min(base.length, suffix.length);
-  for (let overlap = maxOverlap; overlap > 0; overlap -= 1) {
-    if (base.slice(-overlap) === suffix.slice(0, overlap)) {
-      return base + suffix.slice(overlap);
-    }
-  }
-  return base + suffix;
-}
-
 function resolveMergedAssistantText(params: {
   previousText: string;
   nextText: string;
   nextDelta: string;
+  replace?: boolean;
 }) {
-  const { previousText, nextText, nextDelta } = params;
+  const { previousText, nextText, nextDelta, replace } = params;
+  if (replace) {
+    return typeof nextText === "string" ? nextText : "";
+  }
   if (nextText && previousText) {
     if (nextText.startsWith(previousText)) {
       return nextText;
@@ -538,6 +524,7 @@ export function createAgentEventHandler({
     seq: number,
     text: string,
     delta?: unknown,
+    replace?: boolean,
   ) => {
     const cleanedText = stripInlineDirectiveTagsForDisplay(text).text;
     const cleanedDelta =
@@ -547,8 +534,9 @@ export function createAgentEventHandler({
       previousText,
       nextText: cleanedText,
       nextDelta: cleanedDelta,
+      replace,
     });
-    if (!mergedText) {
+    if (mergedText === "" && !replace) {
       return;
     }
     chatRunState.buffers.set(clientRunId, mergedText);
@@ -563,7 +551,8 @@ export function createAgentEventHandler({
     }
     const now = Date.now();
     const last = chatRunState.deltaSentAt.get(clientRunId) ?? 0;
-    if (now - last < 150) {
+    // Bypass throttle for explicit replacements or final flushes
+    if (!replace && now - last < 150) {
       return;
     }
     chatRunState.deltaSentAt.set(clientRunId, now);
@@ -814,7 +803,16 @@ export function createAgentEventHandler({
         );
       }
       if (!isAborted && evt.stream === "assistant" && typeof evt.data?.text === "string") {
-        emitChatDelta(sessionKey, clientRunId, evt.runId, evt.seq, evt.data.text, evt.data.delta);
+        const replace = typeof evt.data.replace === "boolean" ? evt.data.replace : undefined;
+        emitChatDelta(
+          sessionKey,
+          clientRunId,
+          evt.runId,
+          evt.seq,
+          evt.data.text,
+          evt.data.delta,
+          replace,
+        );
       } else if (!isAborted && (lifecyclePhase === "end" || lifecyclePhase === "error")) {
         const evtStopReason =
           typeof evt.data?.stopReason === "string" ? evt.data.stopReason : undefined;
