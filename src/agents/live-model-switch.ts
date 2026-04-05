@@ -40,15 +40,9 @@ export function resolveLiveSessionModelSelection(params: {
     overrideProvider: entry?.providerOverride,
     overrideModel: entry?.modelOverride,
   });
-  const runtimeSelection = resolvePersistedModelRef({
-    defaultProvider: defaultModelRef.provider,
-    runtimeProvider: entry?.modelProvider,
-    runtimeModel: entry?.model,
-  });
-  const persisted = overrideSelection ?? runtimeSelection;
   const provider =
-    persisted?.provider ?? entry?.providerOverride?.trim() ?? defaultModelRef.provider;
-  const model = persisted?.model ?? defaultModelRef.model;
+    overrideSelection?.provider ?? entry?.providerOverride?.trim() ?? defaultModelRef.provider;
+  const model = overrideSelection?.model ?? defaultModelRef.model;
   const authProfileId = entry?.authProfileOverride?.trim() || undefined;
   return {
     provider,
