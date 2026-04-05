@@ -270,8 +270,11 @@ describe("config schema", () => {
         planTool: true,
       },
     });
+    if (!parsed) {
+      throw new Error("expected parsed tools config");
+    }
 
-    expect(parsed.experimental?.planTool).toBe(true);
+    expect(parsed?.experimental?.planTool).toBe(true);
   });
 
   it("accepts web fetch maxResponseBytes in the runtime zod schema", () => {
