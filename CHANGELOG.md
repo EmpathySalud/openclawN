@@ -120,6 +120,7 @@ Docs: https://docs.openclaw.ai
 - Agents/skills: skip `.git` and `node_modules` when mirroring skills into sandbox workspaces so read-only sandboxes do not copy repo history or dependency trees. (#61090) Thanks @joelnishanth.
 - Android/Talk Mode: cancel in-flight `talk.speak` playback when speech is explicitly stopped, so stale replies stop starting after barge-in or manual stop. (#61164) Thanks @obviyus.
 - Plugins/onboarding: write dotted plugin uiHint paths like Brave `webSearch.mode` as nested plugin config so `llm-context` setup stops failing validation. (#61159) Thanks @obviyus.
+- WhatsApp/self-messages: filter out messages where sender == recipient (self-chat) to prevent infinite auto-reply loops caused by WhatsApp echoing self-messages back as inbound, while preserving selfChatMode for deliberate self-number control flows. (#61033)
 
 ## 2026.4.2
 
