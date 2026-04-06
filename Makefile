@@ -1,6 +1,6 @@
 .PHONY: help clean clean-dist build rebuild deps test test-fast test-coverage \
        lint check format format-fix typecheck ui dev version \
-       test-contracts test-extensions test-channels
+       test-contracts test-extensions test-channels landing-gate
 
 # Default target
 help: ## Show available targets
