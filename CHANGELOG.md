@@ -383,6 +383,9 @@ Docs: https://docs.openclaw.ai
 - Gateway/attachments: offload large inbound images without leaking `media://` markers into text-only runs, preserve mixed attachment order for model input/transcripts, and fail closed when model image capability cannot be resolved. (#55513) Thanks @Syysean.
 - Telegram/outbound chunking: use static markdown chunking when Telegram runtime state is unavailable so long outbound Telegram messages still split correctly after cold starts. (#57816) Thanks @ForestDengHK.
 
+
+- Gateway: honor \gents.defaults.mediaMaxMb\ for inbound attachment size validation across all gateway RPC entry points (\chat.send\, \gent.send\, share); previously this config key was ignored and the limit was always 5 MB. Values above the WS transport budget (~18.74 MiB) are clamped automatically. (#50215)
+
 ## 2026.4.2
 
 ### Breaking
