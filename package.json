@@ -1352,7 +1352,9 @@
       "protobufjs",
       "sharp"
     ],
-    "ignoredBuiltDependencies": ["koffi"],
+    "ignoredBuiltDependencies": [
+      "koffi"
+    ],
     "packageExtensions": {
       "@mariozechner/pi-coding-agent": {
         "dependencies": {
