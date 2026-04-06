@@ -691,6 +691,21 @@ export const TOOL_DISPLAY_CONFIG: ToolDisplayConfig = {
       title: "TTS",
       detailKeys: ["text", "channel"],
     },
+    continue_work: {
+      emoji: "🔄",
+      title: "Continue Work",
+      detailKeys: ["delaySeconds", "reason"],
+    },
+    continue_delegate: {
+      emoji: "📨",
+      title: "Continue Delegate",
+      detailKeys: ["task", "delaySeconds"],
+    },
+    request_compaction: {
+      emoji: "🗜️",
+      title: "Request Compaction",
+      detailKeys: ["reason"],
+    },
   },
 };
 

@@ -796,6 +796,11 @@ export async function runReplyAgent(params: {
         fallbackNoticeSelectedModel: undefined,
         fallbackNoticeActiveModel: undefined,
         fallbackNoticeReason: undefined,
+        // Clear continuation chain state on reset (P2 fix — Codex review finding)
+        continuationChainCount: undefined,
+        continuationChainStartedAt: undefined,
+        continuationChainTokens: undefined,
+        pendingPostCompactionDelegates: undefined,
       };
       const agentId = resolveAgentIdFromSessionKey(sessionKey);
       const nextSessionFile = resolveSessionTranscriptPath(
