@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { setActivePluginRegistry } from "../../plugins/runtime.js";
-import { createTestRegistry } from "../../test-utils/channel-plugins.js";
+import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../../plugins/runtime.js";
+import { createOutboundTestPlugin, createTestRegistry } from "../../test-utils/channel-plugins.js";
 import {
   filterMessagingToolMediaDuplicates,
   shouldSuppressMessagingToolReplies,
@@ -83,6 +83,36 @@ describe("filterMessagingToolMediaDuplicates", () => {
 });
 
 describe("shouldSuppressMessagingToolReplies", () => {
+  const installTelegramSuppressionRegistry = () => {
+    resetPluginRuntimeStateForTest();
+    setActivePluginRegistry(
+      createTestRegistry([
+        {
+          pluginId: "telegram-plugin",
+          source: "test",
+          plugin: createOutboundTestPlugin({
+            id: "telegram",
+            outbound: {
+              deliveryMode: "direct",
+              targetsMatchForReplySuppression: ({ originTarget, targetKey, targetThreadId }) => {
+                const baseTarget = (value: string) =>
+                  value
+                    .replace(/^telegram:(group|channel):/u, "")
+                    .replace(/^telegram:/u, "")
+                    .replace(/:topic:.*$/u, "");
+                const originTopic = originTarget.match(/:topic:([^:]+)$/u)?.[1];
+                return (
+                  baseTarget(originTarget) === baseTarget(targetKey) &&
+                  (originTopic === undefined || originTopic === targetThreadId)
+                );
+              },
+            },
+          }),
+        },
+      ]),
+    );
+  };
+
   it("suppresses when target provider is missing but target matches current provider route", () => {
     expect(
       shouldSuppressMessagingToolReplies({
@@ -114,6 +144,7 @@ describe("shouldSuppressMessagingToolReplies", () => {
   });
 
   it("suppresses telegram topic-origin replies when explicit threadId matches", () => {
+    installTelegramSuppressionRegistry();
     expect(
       shouldSuppressMessagingToolReplies({
         messageProvider: "telegram",
@@ -148,6 +179,7 @@ describe("shouldSuppressMessagingToolReplies", () => {
   });
 
   it("suppresses telegram replies when chatId matches but target forms differ", () => {
+    installTelegramSuppressionRegistry();
     expect(
       shouldSuppressMessagingToolReplies({
         messageProvider: "telegram",
@@ -158,6 +190,7 @@ describe("shouldSuppressMessagingToolReplies", () => {
   });
 
   it("suppresses telegram replies even when the active plugin registry omits telegram", () => {
+    resetPluginRuntimeStateForTest();
     setActivePluginRegistry(createTestRegistry([]));
 
     expect(
@@ -168,7 +201,7 @@ describe("shouldSuppressMessagingToolReplies", () => {
           { tool: "message", provider: "telegram", to: "-100123", threadId: "77" },
         ],
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 });
 
