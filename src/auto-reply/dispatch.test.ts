@@ -11,7 +11,7 @@ import { buildTestCtx } from "./reply/test-ctx.js";
 function createDispatcher(record: string[]): ReplyDispatcher {
   return {
     sendToolResult: () => true,
-    sendBlockReply: () => true,
+    sendBlockReply: () => Promise.resolve(),
     sendFinalReply: () => true,
     getQueuedCounts: () => ({ tool: 0, block: 0, final: 0 }),
     getFailedCounts: () => ({ tool: 0, block: 0, final: 0 }),
@@ -70,7 +70,7 @@ describe("withReplyDispatcher", () => {
     const order: string[] = [];
     const dispatcher = {
       sendToolResult: () => true,
-      sendBlockReply: () => true,
+      sendBlockReply: () => Promise.resolve(),
       sendFinalReply: () => {
         order.push("sendFinalReply");
         return true;
