@@ -227,18 +227,19 @@ export async function readDockerContainerEnvVar(
 
 export async function readDockerNetworkGateway(network: string): Promise<string | null> {
   const result = await execDocker(
-    ["network", "inspect", "-f", "{{range .IPAM.Config}}{{.Gateway}}\n{{end}}", network],
+    ["network", "inspect", "-f", "{{range .IPAM.Config}}{{println .Gateway}}{{end}}", network],
     { allowFailure: true },
   );
   if (result.code !== 0) {
     return null;
   }
-  // Take the first non-empty gateway (handles dual-stack / multi-subnet networks).
+  // Take the first valid, non-empty gateway (handles dual-stack / multi-subnet networks
+  // and filters Docker's "<no value>" sentinel for nil IPAM entries).
   const gw =
     result.stdout
       .split(/\r?\n/)
       .map((l) => l.trim())
-      .find(Boolean) ?? "";
+      .find((l) => l && l !== "<no value>") ?? "";
   return gw || null;
 }
 
