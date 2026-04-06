@@ -234,10 +234,23 @@ function buildDirectCronDeliveryIdempotencyKey(params: {
   return `cron-direct-delivery:v1:${params.runSessionId}:${params.delivery.channel}:${accountId}:${normalizedTo}:${threadId}`;
 }
 
-function shouldQueueCronAwareness(job: CronJob, deliveryBestEffort: boolean): boolean {
-  // Keep issue #52136 scoped to isolated runs. Session-bound cron jobs keep
-  // their existing behavior, and best-effort sends may only partially deliver.
-  return job.sessionTarget === "isolated" && !deliveryBestEffort;
+function hasExplicitCronAwarenessTarget(delivery: SuccessfulDeliveryTarget): boolean {
+  return delivery.mode === "explicit";
+}
+
+function shouldQueueCronAwareness(
+  job: CronJob,
+  delivery: SuccessfulDeliveryTarget,
+  deliveryBestEffort: boolean,
+): boolean {
+  // Keep issue #52136 scoped to isolated runs with an explicit delivery
+  // target. Default isolated announce delivery should not mirror text back
+  // into the main session, or isolated jobs silently accumulate there.
+  return (
+    job.sessionTarget === "isolated" &&
+    !deliveryBestEffort &&
+    hasExplicitCronAwarenessTarget(delivery)
+  );
 }
 
 function resolveCronAwarenessMainSessionKey(params: {
@@ -526,7 +539,7 @@ export async function dispatchCronDelivery(
       // Intentionally leave partial success uncached: replay may duplicate the
       // successful subset, but caching it here would permanently drop the
       // failed payloads by converting the replay into delivered=true.
-      if (delivered && shouldQueueCronAwareness(params.job, params.deliveryBestEffort)) {
+      if (delivered && shouldQueueCronAwareness(params.job, delivery, params.deliveryBestEffort)) {
         await queueCronAwarenessSystemEvent({
           cfg: params.cfgWithAgentDefaults,
           jobId: params.job.id,
