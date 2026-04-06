@@ -13,6 +13,13 @@ function fakeApi(overrides: Partial<OpenClawPluginApi> = {}): OpenClawPluginApi 
     // oxlint-disable-next-line typescript/no-explicit-any
     runtime: { version: "test" } as any,
     resolvePath: (p) => p,
+    sessions: {
+      getEntry() {
+        return undefined;
+      },
+      async updateEntry() {},
+      async init() {},
+    },
     ...overrides,
   });
 }
