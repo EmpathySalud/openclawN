@@ -33,7 +33,11 @@ import {
   canonicalizeMainSessionAlias,
   resolveAgentMainSessionKey,
 } from "../config/sessions/main-session.js";
-import { resolveStorePath } from "../config/sessions/paths.js";
+import {
+  resolveSessionFilePath,
+  resolveSessionFilePathOptions,
+  resolveStorePath,
+} from "../config/sessions/paths.js";
 import { loadSessionStore } from "../config/sessions/store-load.js";
 import { saveSessionStore, updateSessionStore } from "../config/sessions/store.js";
 import type { AgentDefaultsConfig } from "../config/types.agent-defaults.js";
@@ -298,6 +302,35 @@ async function restoreHeartbeatUpdatedAt(params: {
     }
     nextStore[sessionKey] = { ...nextEntry, updatedAt: resolvedUpdatedAt };
   });
+}
+
+/**
+ * Roll back the session transcript file after a heartbeat run that produced
+ * no meaningful output (HEARTBEAT_OK or empty).  This prevents heartbeat
+ * prompt + response entries from polluting the conversation history, which
+ * causes the model to repeat HEARTBEAT_OK indefinitely.
+ * See: https://github.com/openclaw/openclaw/issues/61952
+ */
+async function rollbackSessionTranscript(
+  transcriptPath: string | undefined,
+  transcriptBytesBefore: number | undefined,
+) {
+  if (!transcriptPath) return;
+  try {
+    if (typeof transcriptBytesBefore === "number") {
+      const stat = await fs.stat(transcriptPath);
+      if (stat.size > transcriptBytesBefore) {
+        await fs.truncate(transcriptPath, transcriptBytesBefore);
+      }
+    } else {
+      // File was created by the heartbeat run – remove it entirely.
+      await fs.unlink(transcriptPath).catch(() => {});
+    }
+  } catch (rollbackErr) {
+    log.warn("heartbeat: failed to roll back session transcript", {
+      error: formatErrorMessage(rollbackErr),
+    });
+  }
 }
 
 function stripLeadingHeartbeatResponsePrefix(
@@ -768,6 +801,27 @@ export async function runHeartbeatOnce(opts: {
   };
 
   try {
+    // Save session transcript state before the heartbeat run so we can roll
+    // back when the response is a pure HEARTBEAT_OK.  Without this, the
+    // heartbeat prompt + HEARTBEAT_OK accumulate in the transcript and cause
+    // the model to repeat HEARTBEAT_OK indefinitely (issue #61952).
+    let transcriptBytesBefore: number | undefined;
+    let transcriptPath: string | undefined;
+    if (!useIsolatedSession) {
+      const pathOpts = resolveSessionFilePathOptions({ agentId, storePath });
+      transcriptPath = entry?.sessionId
+        ? resolveSessionFilePath(entry.sessionId, entry, pathOpts)
+        : undefined;
+      if (transcriptPath) {
+        try {
+          const stat = await fs.stat(transcriptPath);
+          transcriptBytesBefore = stat.size;
+        } catch {
+          // File doesn't exist yet – will clean up after run if needed.
+        }
+      }
+    }
+
     const heartbeatModelOverride = heartbeat?.model?.trim() || undefined;
     const suppressToolErrorWarnings = heartbeat?.suppressToolErrorWarnings === true;
     const bootstrapContextMode: "lightweight" | undefined =
@@ -790,6 +844,7 @@ export async function runHeartbeatOnce(opts: {
       : [];
 
     if (!replyPayload || !hasOutboundReplyContent(replyPayload)) {
+      await rollbackSessionTranscript(transcriptPath, transcriptBytesBefore);
       await restoreHeartbeatUpdatedAt({
         storePath,
         sessionKey,
@@ -826,6 +881,10 @@ export async function runHeartbeatOnce(opts: {
     }
     const shouldSkipMain = normalized.shouldSkip && !normalized.hasMedia && !hasExecCompletion;
     if (shouldSkipMain && reasoningPayloads.length === 0) {
+      // Roll back session transcript – the heartbeat exchange (prompt +
+      // HEARTBEAT_OK) must not persist, otherwise the model sees accumulated
+      // HEARTBEAT_OK turns and keeps repeating them.
+      await rollbackSessionTranscript(transcriptPath, transcriptBytesBefore);
       await restoreHeartbeatUpdatedAt({
         storePath,
         sessionKey,
