@@ -634,19 +634,25 @@ function validateConfigObjectWithPluginsBase(
     const shouldValidate = enabled || entryHasConfig;
     if (shouldValidate) {
       if (record.configSchema) {
-        const res = validateJsonSchemaValue({
-          schema: record.configSchema,
-          cacheKey: record.schemaCacheKey ?? record.manifestPath ?? pluginId,
-          value: entry?.config ?? {},
-        });
-        if (!res.ok) {
-          for (const error of res.errors) {
-            issues.push({
-              path: resolvePluginConfigIssuePath(pluginId, error.path),
-              message: `invalid config: ${error.message}`,
-              allowedValues: error.allowedValues,
-              allowedValuesHiddenCount: error.allowedValuesHiddenCount,
-            });
+        // Only validate when config is actually provided; an absent entry should not
+        // be coerced to {} — that produces false "required property" errors for plugins
+        // with mandatory config fields.
+        const configValue = entry?.config;
+        if (configValue !== undefined || entryHasConfig) {
+          const res = validateJsonSchemaValue({
+            schema: record.configSchema,
+            cacheKey: record.schemaCacheKey ?? record.manifestPath ?? pluginId,
+            value: configValue ?? {},
+          });
+          if (!res.ok) {
+            for (const error of res.errors) {
+              issues.push({
+                path: resolvePluginConfigIssuePath(pluginId, error.path),
+                message: `invalid config: ${error.message}`,
+                allowedValues: error.allowedValues,
+                allowedValuesHiddenCount: error.allowedValuesHiddenCount,
+              });
+            }
           }
         }
       } else if (record.format === "bundle") {

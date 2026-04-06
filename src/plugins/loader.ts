@@ -1184,16 +1184,28 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
       }
     }
 
-    const validatedConfig = validatePluginConfig({
-      schema: manifestRecord.configSchema,
-      cacheKey: manifestRecord.schemaCacheKey,
-      value: entry?.config,
-    });
+    // Skip schema validation when no config entry exists for this plugin in the current
+    // context (e.g. provider-resolution loads that don't carry the full user config).
+    // Validating an empty object against a schema with required fields produces spurious errors.
+    const configValue = entry?.config;
+    let resolvedPluginConfig: Record<string, unknown> | undefined = configValue as
+      | Record<string, unknown>
+      | undefined;
+    if (configValue !== undefined) {
+      const validatedConfig = validatePluginConfig({
+        schema: manifestRecord.configSchema,
+        cacheKey: manifestRecord.schemaCacheKey,
+        value: configValue,
+      });
 
-    if (!validatedConfig.ok) {
-      logger.error(`[plugins] ${record.id} invalid config: ${validatedConfig.errors?.join(", ")}`);
-      pushPluginLoadError(`invalid config: ${validatedConfig.errors?.join(", ")}`);
-      continue;
+      if (!validatedConfig.ok) {
+        logger.error(
+          `[plugins] ${record.id} invalid config: ${validatedConfig.errors?.join(", ")}`,
+        );
+        pushPluginLoadError(`invalid config: ${validatedConfig.errors?.join(", ")}`);
+        continue;
+      }
+      resolvedPluginConfig = validatedConfig.value;
     }
 
     if (validateOnly) {
@@ -1210,7 +1222,7 @@ export function loadOpenClawPlugins(options: PluginLoadOptions = {}): PluginRegi
 
     const api = createApi(record, {
       config: cfg,
-      pluginConfig: validatedConfig.value,
+      pluginConfig: resolvedPluginConfig,
       hookPolicy: entry?.hooks,
       registrationMode,
     });
