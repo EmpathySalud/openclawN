@@ -367,8 +367,12 @@ async function maybeFetchProviderWebFetchPayload(
 }
 
 async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string, unknown>> {
-  // Include ssrfPolicy in cache key to prevent cross-policy cache bypass
-  const ssrfPolicySuffix = params.ssrfPolicy ? `:${JSON.stringify(params.ssrfPolicy)}` : "";
+  const policy =
+    params.ssrfPolicy?.allowRfc2544BenchmarkRange === true
+      ? { allowRfc2544BenchmarkRange: true }
+      : undefined;
+  // Include the effective SSRF policy in the cache key to prevent cross-policy cache bypass
+  const ssrfPolicySuffix = policy ? `:${JSON.stringify(policy)}` : "";
   const cacheKey = normalizeCacheKey(
     `fetch:${params.url}:${params.extractMode}:${params.maxChars}${ssrfPolicySuffix}`,
   );
@@ -391,10 +395,6 @@ async function runWebFetch(params: WebFetchRuntimeParams): Promise<Record<string
   let res: Response;
   let release: (() => Promise<void>) | null = null;
   let finalUrl = params.url;
-  const policy =
-    params.ssrfPolicy?.allowRfc2544BenchmarkRange === true
-      ? { allowRfc2544BenchmarkRange: true }
-      : undefined;
 
   try {
     const result = await fetchWithWebToolsNetworkGuard({

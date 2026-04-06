@@ -34,22 +34,37 @@ function setMockFetch(
 }
 
 async function createWebFetchToolForTest(params?: {
-  firecrawl?: { enabled?: boolean; apiKey?: string };
+  firecrawlApiKey?: string;
   ssrfPolicy?: { allowRfc2544BenchmarkRange?: boolean };
+  cacheTtlMinutes?: number;
 }) {
   const { createWebFetchTool } = await import("./web-tools.js");
   return createWebFetchTool({
     config: {
+      plugins: params?.firecrawlApiKey
+        ? {
+            entries: {
+              firecrawl: {
+                config: {
+                  webFetch: {
+                    apiKey: params.firecrawlApiKey,
+                  },
+                },
+              },
+            },
+          }
+        : undefined,
       tools: {
         web: {
           fetch: {
-            cacheTtlMinutes: 0,
+            cacheTtlMinutes: params?.cacheTtlMinutes ?? 0,
             ssrfPolicy: params?.ssrfPolicy,
-            firecrawl: params?.firecrawl ?? { enabled: false },
+            ...(params?.firecrawlApiKey ? { provider: "firecrawl" } : {}),
           },
         },
       },
     },
+    lookupFn: lookupMock,
   });
 }
 
@@ -79,7 +94,7 @@ describe("web_fetch SSRF protection", () => {
   it("blocks localhost hostnames before fetch/firecrawl", async () => {
     const fetchSpy = setMockFetch();
     const tool = await createWebFetchToolForTest({
-      firecrawl: { apiKey: "firecrawl-test" }, // pragma: allowlist secret
+      firecrawlApiKey: "firecrawl-test", // pragma: allowlist secret
     });
 
     await expectBlockedUrl(tool, "http://localhost/test", /Blocked hostname/i);
@@ -121,7 +136,7 @@ describe("web_fetch SSRF protection", () => {
       redirectResponse("http://127.0.0.1/secret"),
     );
     const tool = await createWebFetchToolForTest({
-      firecrawl: { apiKey: "firecrawl-test" }, // pragma: allowlist secret
+      firecrawlApiKey: "firecrawl-test", // pragma: allowlist secret
     });
 
     await expectBlockedUrl(tool, "https://example.com", /private|internal|blocked/i);
@@ -143,13 +158,15 @@ describe("web_fetch SSRF protection", () => {
 
   it("allows RFC2544 benchmark-range URLs only when web_fetch ssrfPolicy opts in", async () => {
     const url = "http://198.18.0.153/file";
+    lookupMock.mockResolvedValue([{ address: "198.18.0.153", family: 4 }]);
 
-    const deniedTool = await createWebFetchToolForTest();
+    const deniedTool = await createWebFetchToolForTest({ cacheTtlMinutes: 1 });
     await expectBlockedUrl(deniedTool, url, /private|internal|blocked/i);
 
     const fetchSpy = setMockFetch().mockResolvedValue(textResponse("benchmark ok"));
     const allowedTool = await createWebFetchToolForTest({
       ssrfPolicy: { allowRfc2544BenchmarkRange: true },
+      cacheTtlMinutes: 1,
     });
 
     const allowed = await allowedTool?.execute?.("call", { url });
@@ -161,7 +178,7 @@ describe("web_fetch SSRF protection", () => {
 
     // A stricter tool instance must still block the same URL instead of reusing
     // the permissive-policy cache entry.
-    const stricterTool = await createWebFetchToolForTest();
+    const stricterTool = await createWebFetchToolForTest({ cacheTtlMinutes: 1 });
     await expectBlockedUrl(stricterTool, url, /private|internal|blocked/i);
   });
 
