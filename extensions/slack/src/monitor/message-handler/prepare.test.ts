@@ -13,6 +13,7 @@ import {
   recordSlackThreadParticipation,
 } from "../../sent-thread-cache.js";
 import type { SlackMessageEvent } from "../../types.js";
+import type { SlackChannelConfigEntries } from "../channel-config.js";
 import type { SlackMonitorContext } from "../context.js";
 import { prepareSlackMessage } from "./prepare.js";
 import { createInboundSlackTestContext, createSlackTestAccount } from "./prepare.test-helpers.js";
@@ -729,14 +730,14 @@ describe("requireMentionInThreads", () => {
     clearSlackThreadParticipationCache();
   });
 
-  function createMentionGateCtx(channelsConfig: Record<string, unknown>) {
+  function createMentionGateCtx(channelsConfig: SlackChannelConfigEntries) {
     const ctx = createInboundSlackTestContext({
       cfg: {
         channels: { slack: { enabled: true } },
       } as OpenClawConfig,
       defaultRequireMention: true,
     });
-    ctx.channelsConfig = channelsConfig as SlackMonitorContext["channelsConfig"];
+    ctx.channelsConfig = channelsConfig;
     ctx.channelsConfigKeys = Object.keys(channelsConfig);
     // oxlint-disable-next-line typescript/no-explicit-any
     ctx.resolveUserName = async () => ({ name: "Alice" }) as any;

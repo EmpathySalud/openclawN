@@ -486,8 +486,6 @@ export async function prepareSlackMessage(params: {
     return null;
   }
 
-  // Thread-aware mention gating: when requireMentionInThreads is explicitly set,
-  // it overrides both the mention requirement and the implicit-mention bypass for threads.
   const baseMentionRequired = isRoom
     ? (channelConfig?.requireMention ?? ctx.defaultRequireMention)
     : false;
