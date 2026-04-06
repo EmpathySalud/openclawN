@@ -214,13 +214,14 @@ export async function buildReplyPayloads(params: {
       })
     : dedupedPayloads;
   // Filter out payloads already sent via pipeline or directly during tool flush.
-  const filteredPayloads = shouldDropFinalPayloads
-    ? []
-    : params.blockStreamingEnabled
-      ? mediaFilteredPayloads.filter(
-          (payload) => !params.blockReplyPipeline?.hasSentPayload(payload),
-        )
-      : params.directlySentBlockKeys?.size
+  // When block streaming is enabled (whether or not shouldDropFinalPayloads is set),
+  // use hasSentPayload to deduplicate — only drop payloads that were actually streamed.
+  // New content generated after tool calls (never streamed) is preserved and delivered.
+  const filteredPayloads = params.blockStreamingEnabled
+    ? mediaFilteredPayloads.filter(
+        (payload) => !params.blockReplyPipeline?.hasSentPayload(payload),
+      )
+    : params.directlySentBlockKeys?.size
         ? mediaFilteredPayloads.filter(
             (payload) => !params.directlySentBlockKeys!.has(createBlockReplyContentKey(payload)),
           )
