@@ -277,6 +277,21 @@ describe("ensureSandboxBrowser create args", () => {
     expect(dockerMocks.readDockerNetworkGateway).not.toHaveBeenCalled();
   });
 
+  it("uses /128 suffix for IPv6 gateway", async () => {
+    dockerMocks.readDockerNetworkGateway.mockResolvedValue("fd12::1");
+
+    await ensureSandboxBrowser({
+      scopeKey: "session:test",
+      workspaceDir: "/tmp/workspace",
+      agentWorkspaceDir: "/tmp/workspace",
+      cfg: buildConfig(false),
+    });
+
+    const createArgs = findDockerArgsCall(dockerMocks.execDocker.mock.calls, "create");
+    const envEntries = collectDockerFlagValues(createArgs ?? [], "-e");
+    expect(envEntries).toContain("OPENCLAW_BROWSER_CDP_SOURCE_RANGE=fd12::1/128");
+  });
+
   it("throws when CDP source range cannot be derived", async () => {
     dockerMocks.readDockerNetworkGateway.mockResolvedValue(null);
 

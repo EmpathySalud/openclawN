@@ -233,13 +233,15 @@ export async function readDockerNetworkGateway(network: string): Promise<string 
   if (result.code !== 0) {
     return null;
   }
-  // Take the first valid, non-empty gateway (handles dual-stack / multi-subnet networks
+  // Filter valid, non-empty gateways (handles dual-stack / multi-subnet networks
   // and filters Docker's "<no value>" sentinel for nil IPAM entries).
-  const gw =
-    result.stdout
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .find((l) => l && l !== "<no value>") ?? "";
+  const gateways = result.stdout
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l && l !== "<no value>");
+  // Prefer IPv4: the CDP relay binds on 0.0.0.0 so an IPv6-only range would
+  // reject forwarded IPv4 traffic from the bridge gateway.
+  const gw = gateways.find((g) => !g.includes(":")) ?? gateways[0] ?? "";
   return gw || null;
 }
 
