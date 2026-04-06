@@ -64,6 +64,7 @@ Docs: https://docs.openclaw.ai
 - Agents/exec: keep `strictInlineEval` commands blocked after approval timeouts on both gateway and node exec hosts, so timeout fallback no longer turns timed-out inline interpreter prompts into automatic execution.
 - QQ Bot/media: route gateway-side attachment and fallback downloads through guarded QQ/Tencent HTTPS fetches so QQ media handling no longer follows arbitrary remote hosts.
 - Hooks/wake: queue direct and mapped wake-hook payloads as untrusted system events so external wake content no longer enters the main session as trusted input. (#62003)
+- Exec env policy: block Git repository-plumbing env vars such as `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, and alternate object-directory controls in host exec sanitization so inherited env and request-scoped overrides cannot redirect child Git state. (#62002)
 
 ## 2026.4.5
 
