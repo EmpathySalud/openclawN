@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import type { AgentMessage } from "@mariozechner/pi-agent-core";
+import type { AssistantMessage } from "@mariozechner/pi-ai";
 import {
   createAgentSession,
   DefaultResourceLoader,
@@ -175,7 +176,11 @@ import {
   stripSessionsYieldArtifacts,
   waitForSessionsYieldAbortSettle,
 } from "./attempt.sessions-yield.js";
-import { wrapStreamFnHandleSensitiveStopReason } from "./attempt.stop-reason-recovery.js";
+import {
+  rollbackAnthropicRefusedTurn,
+  shouldRollbackAnthropicRefusedTurn,
+  wrapStreamFnHandleSensitiveStopReason,
+} from "./attempt.stop-reason-recovery.js";
 import {
   buildEmbeddedSubscriptionParams,
   cleanupEmbeddedAttemptResources,
@@ -1497,6 +1502,7 @@ export async function runEmbeddedAttempt(
       scheduleAbortTimer(params.timeoutMs, "initial");
 
       let messagesSnapshot: AgentMessage[] = [];
+      let preservedRefusalAssistant: AssistantMessage | undefined;
       let sessionIdUsed = activeSession.sessionId;
       const onAbort = () => {
         const reason = params.abortSignal ? getAbortReason(params.abortSignal) : undefined;
@@ -1982,6 +1988,28 @@ export async function runEmbeddedAttempt(
         }
         messagesSnapshot = snapshotSelection.messagesSnapshot;
         sessionIdUsed = snapshotSelection.sessionIdUsed;
+        const refusalAssistant = messagesSnapshot
+          .slice()
+          .toReversed()
+          .find(
+            (message): message is AssistantMessage =>
+              message.role === "assistant" &&
+              shouldRollbackAnthropicRefusedTurn({
+                modelApi: params.model.api,
+                errorMessage: (message as { errorMessage?: unknown }).errorMessage,
+              }),
+          );
+        if (
+          refusalAssistant &&
+          rollbackAnthropicRefusedTurn({
+            activeSession,
+            sessionManager,
+            modelApi: params.model.api,
+          })
+        ) {
+          preservedRefusalAssistant = refusalAssistant;
+          messagesSnapshot = activeSession.messages.slice();
+        }
 
         if (promptError && promptErrorSource === "prompt" && !compactionOccurredThisAttempt) {
           try {
@@ -2116,10 +2144,12 @@ export async function runEmbeddedAttempt(
         params.abortSignal?.removeEventListener?.("abort", onAbort);
       }
 
-      const lastAssistant = messagesSnapshot
-        .slice()
-        .toReversed()
-        .find((m) => m.role === "assistant");
+      const lastAssistant =
+        preservedRefusalAssistant ??
+        messagesSnapshot
+          .slice()
+          .toReversed()
+          .find((m) => m.role === "assistant");
 
       const toolMetasNormalized = toolMetas
         .filter(
