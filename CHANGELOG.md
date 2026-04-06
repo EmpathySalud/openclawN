@@ -8,6 +8,8 @@ Docs: https://docs.openclaw.ai
 
 - Providers/Anthropic: skip `service_tier` injection for OAuth-authenticated stream wrapper requests so Claude OAuth requests stop failing with HTTP 401. (#60356) thanks @openperf.
 - Agents/exec: preserve explicit `host=node` routing under elevated defaults when `tools.exec.host=auto`, and fail loud on invalid elevated cross-host overrides. (#61739) Thanks @obviyus.
+- **Agents**: add model cooldown circuit breaker to prevent infinite retry loops when all credentials return `model_cooldown` with long `reset_seconds`. Sessions enter a cooldown state and reject inbound messages with a clear "I'll auto-resume when ready" notice, instead of silently retrying for hours. (#61622)
+
 ## 2026.4.5
 
 ### Breaking
