@@ -1,8 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { indexedDB as fakeIndexedDB } from "fake-indexeddb";
+import { withFileLock } from "openclaw/plugin-sdk/infra-runtime";
+import { MATRIX_IDB_SNAPSHOT_LOCK_OPTIONS } from "./idb-persistence-lock.js";
 import { LogService } from "./logger.js";
 
+// Advisory lock options for IDB snapshot file access. Without locking, the
+// gateway's periodic 60-second persist cycle and CLI crypto commands (e.g.
+// `openclaw matrix verify bootstrap`) can corrupt each other's state.
+// Use a longer stale window than the generic 30s default because snapshot
+// restore and large crypto-store dumps can legitimately hold the lock for
+// longer, and reclaiming a live lock would reintroduce concurrent corruption.
 type IdbStoreSnapshot = {
   name: string;
   keyPath: IDBObjectStoreParameters["keyPath"];
@@ -100,8 +108,12 @@ async function dumpIndexedDatabases(databasePrefix?: string): Promise<IdbDatabas
   const expectedPrefix = databasePrefix ? `${databasePrefix}::` : null;
 
   for (const { name, version } of dbList) {
-    if (!name || !version) continue;
-    if (expectedPrefix && !name.startsWith(expectedPrefix)) continue;
+    if (!name || !version) {
+      continue;
+    }
+    if (expectedPrefix && !name.startsWith(expectedPrefix)) {
+      continue;
+    }
     const db: IDBDatabase = await new Promise((resolve, reject) => {
       const r = idb.open(name, version);
       r.onsuccess = () => resolve(r.result);
@@ -123,7 +135,7 @@ async function dumpIndexedDatabases(databasePrefix?: string): Promise<IdbDatabas
         const idx = store.index(idxName);
         storeInfo.indexes.push({
           name: idxName,
-          keyPath: idx.keyPath as string | string[],
+          keyPath: idx.keyPath,
           multiEntry: idx.multiEntry,
           unique: idx.unique,
         });
@@ -148,8 +160,12 @@ async function restoreIndexedDatabases(snapshot: IdbDatabaseSnapshot[]): Promise
         const db = r.result;
         for (const storeSnap of dbSnap.stores) {
           const opts: IDBObjectStoreParameters = {};
-          if (storeSnap.keyPath !== null) opts.keyPath = storeSnap.keyPath;
-          if (storeSnap.autoIncrement) opts.autoIncrement = true;
+          if (storeSnap.keyPath !== null) {
+            opts.keyPath = storeSnap.keyPath;
+          }
+          if (storeSnap.autoIncrement) {
+            opts.autoIncrement = true;
+          }
           const store = db.createObjectStore(storeSnap.name, opts);
           for (const idx of storeSnap.indexes) {
             store.createIndex(idx.name, idx.keyPath, {
@@ -163,7 +179,9 @@ async function restoreIndexedDatabases(snapshot: IdbDatabaseSnapshot[]): Promise
         try {
           const db = r.result;
           for (const storeSnap of dbSnap.stores) {
-            if (storeSnap.records.length === 0) continue;
+            if (storeSnap.records.length === 0) {
+              continue;
+            }
             const tx = db.transaction(storeSnap.name, "readwrite");
             const store = tx.objectStore(storeSnap.name);
             for (const rec of storeSnap.records) {
@@ -198,17 +216,26 @@ export async function restoreIdbFromDisk(snapshotPath?: string): Promise<boolean
   const candidatePaths = snapshotPath ? [snapshotPath] : [resolveDefaultIdbSnapshotPath()];
   for (const resolvedPath of candidatePaths) {
     try {
-      const data = fs.readFileSync(resolvedPath, "utf8");
-      const snapshot = parseSnapshotPayload(data);
-      if (!snapshot) {
-        continue;
-      }
-      await restoreIndexedDatabases(snapshot);
-      LogService.info(
-        "IdbPersistence",
-        `Restored ${snapshot.length} IndexedDB database(s) from ${resolvedPath}`,
+      const restored = await withFileLock(
+        resolvedPath,
+        MATRIX_IDB_SNAPSHOT_LOCK_OPTIONS,
+        async () => {
+          const data = fs.readFileSync(resolvedPath, "utf8");
+          const snapshot = parseSnapshotPayload(data);
+          if (!snapshot) {
+            return false;
+          }
+          await restoreIndexedDatabases(snapshot);
+          LogService.info(
+            "IdbPersistence",
+            `Restored ${snapshot.length} IndexedDB database(s) from ${resolvedPath}`,
+          );
+          return true;
+        },
       );
-      return true;
+      if (restored) {
+        return true;
+      }
     } catch (err) {
       LogService.warn(
         "IdbPersistence",
@@ -227,14 +254,26 @@ export async function persistIdbToDisk(params?: {
 }): Promise<void> {
   const snapshotPath = params?.snapshotPath ?? resolveDefaultIdbSnapshotPath();
   try {
-    const snapshot = await dumpIndexedDatabases(params?.databasePrefix);
-    if (snapshot.length === 0) return;
     fs.mkdirSync(path.dirname(snapshotPath), { recursive: true });
-    fs.writeFileSync(snapshotPath, JSON.stringify(snapshot));
-    fs.chmodSync(snapshotPath, 0o600);
+    const persistedCount = await withFileLock(
+      snapshotPath,
+      MATRIX_IDB_SNAPSHOT_LOCK_OPTIONS,
+      async () => {
+        const snapshot = await dumpIndexedDatabases(params?.databasePrefix);
+        if (snapshot.length === 0) {
+          return 0;
+        }
+        fs.writeFileSync(snapshotPath, JSON.stringify(snapshot));
+        fs.chmodSync(snapshotPath, 0o600);
+        return snapshot.length;
+      },
+    );
+    if (persistedCount === 0) {
+      return;
+    }
     LogService.debug(
       "IdbPersistence",
-      `Persisted ${snapshot.length} IndexedDB database(s) to ${snapshotPath}`,
+      `Persisted ${persistedCount} IndexedDB database(s) to ${snapshotPath}`,
     );
   } catch (err) {
     LogService.warn("IdbPersistence", "Failed to persist IndexedDB snapshot:", err);

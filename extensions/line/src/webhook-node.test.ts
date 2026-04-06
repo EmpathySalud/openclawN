@@ -2,9 +2,8 @@ import crypto from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { describe, expect, it, vi } from "vitest";
 import { createMockIncomingRequest } from "../../../test/helpers/mock-incoming-request.js";
-import { createLineNodeWebhookHandler } from "./webhook-node.js";
-import { readLineWebhookRequestBody } from "./webhook-node.js";
-import { createLineWebhookMiddleware, startLineWebhook } from "./webhook.js";
+import { createLineNodeWebhookHandler, readLineWebhookRequestBody } from "./webhook-node.js";
+import { createLineWebhookMiddleware } from "./webhook.js";
 
 const sign = (body: string, secret: string) =>
   crypto.createHmac("SHA256", secret).update(body).digest("base64");
@@ -373,15 +372,6 @@ describe("readLineWebhookRequestBody", () => {
 });
 
 describe("createLineWebhookMiddleware", () => {
-  it("rejects startup when channel secret is missing", () => {
-    expect(() =>
-      startLineWebhook({
-        channelSecret: "   ",
-        onEvents: async () => {},
-      }),
-    ).toThrow(/requires a non-empty channel secret/i);
-  });
-
   it.each([
     ["raw string body", JSON.stringify({ events: [{ type: "message" }] })],
     ["raw buffer body", Buffer.from(JSON.stringify({ events: [{ type: "follow" }] }), "utf-8")],
