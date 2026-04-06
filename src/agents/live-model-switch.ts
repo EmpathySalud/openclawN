@@ -2,7 +2,11 @@ import { resolveStorePath } from "../config/sessions/paths.js";
 import { loadSessionStore, updateSessionStore } from "../config/sessions/store.js";
 import type { SessionEntry } from "../config/sessions/types.js";
 import { LiveSessionModelSwitchError } from "./live-model-switch-error.js";
-import { resolveDefaultModelForAgent, resolvePersistedModelRef } from "./model-selection.js";
+import {
+  normalizeStoredOverrideModel,
+  resolveDefaultModelForAgent,
+  resolvePersistedModelRef,
+} from "./model-selection.js";
 import {
   abortEmbeddedPiRun,
   consumeEmbeddedRunModelSwitch,
@@ -11,7 +15,6 @@ import {
 } from "./pi-embedded-runner/runs.js";
 export { LiveSessionModelSwitchError } from "./live-model-switch-error.js";
 export type LiveSessionModelSelection = EmbeddedRunModelSwitchRequest;
-
 export function resolveLiveSessionModelSelection(params: {
   cfg?: { session?: { store?: string } } | undefined;
   sessionKey?: string;
@@ -35,19 +38,27 @@ export function resolveLiveSessionModelSelection(params: {
     agentId,
   });
   const entry = loadSessionStore(storePath, { skipCache: true })[sessionKey];
+  const normalizedSelection = normalizeStoredOverrideModel({
+    providerOverride: entry?.providerOverride,
+    modelOverride: entry?.modelOverride,
+  });
   const overrideSelection = resolvePersistedModelRef({
     defaultProvider: defaultModelRef.provider,
-    overrideProvider: entry?.providerOverride,
-    overrideModel: entry?.modelOverride,
-  });
+    overrideProvider: normalizedSelection.providerOverride,
+    overrideModel: normalizedSelection.modelOverride,
+  }) ??
+    resolvePersistedModelRef({
+      defaultProvider: defaultModelRef.provider,
+      overrideProvider: entry?.providerOverride,
+      overrideModel: entry?.modelOverride,
+    });
   const runtimeSelection = resolvePersistedModelRef({
     defaultProvider: defaultModelRef.provider,
     runtimeProvider: entry?.modelProvider,
     runtimeModel: entry?.model,
   });
   const persisted = overrideSelection ?? runtimeSelection;
-  const provider =
-    persisted?.provider ?? entry?.providerOverride?.trim() ?? defaultModelRef.provider;
+  const provider = persisted?.provider ?? defaultModelRef.provider;
   const model = persisted?.model ?? defaultModelRef.model;
   const authProfileId = entry?.authProfileOverride?.trim() || undefined;
   return {
