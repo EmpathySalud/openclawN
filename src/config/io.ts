@@ -1024,7 +1024,7 @@ async function maybeRecoverSuspiciousConfigRead(params: {
     restoredFromBackup = true;
   } catch (err) {
     // Keep serving the backup payload for this read even if write-back fails.
-    if (process.env.OPENCLAW_DEBUG) params.deps.logger.warn("Config backup restore failed for", params.configPath, ":", err);
+    params.deps.logger.warn("Config backup restore failed for", params.configPath, ":", err);
   }
 
   params.deps.logger.warn(
@@ -1155,7 +1155,7 @@ function maybeRecoverSuspiciousConfigReadSync(params: {
     restoredFromBackup = true;
   } catch (err) {
     // Keep serving the backup payload for this read even if write-back fails.
-    if (process.env.OPENCLAW_DEBUG) params.deps.logger.warn("Config backup sync restore failed for", params.configPath, ":", err);
+    params.deps.logger.warn("Config backup sync restore failed for", params.configPath, ":", err);
   }
 
   params.deps.logger.warn(
