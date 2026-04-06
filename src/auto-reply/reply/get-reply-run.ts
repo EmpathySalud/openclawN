@@ -451,7 +451,7 @@ export async function runPreparedReply(
     storePath,
     isNewSession,
   });
-  const { runReplyAgent } = await loadAgentRunnerRuntime();
+  let { runReplyAgent } = await loadAgentRunnerRuntime();
   const queueKey = sessionKey ?? sessionIdFinal;
   preparedSessionState = resolvePreparedSessionState();
   const resolveActiveQueueSessionId = () =>
@@ -584,6 +584,7 @@ export async function runPreparedReply(
     },
   };
 
+  ({ runReplyAgent } = await loadAgentRunnerRuntime());
   return runReplyAgent({
     commandBody: prefixedCommandBody,
     followupRun,
