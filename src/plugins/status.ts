@@ -34,6 +34,7 @@ export type PluginCapabilityKind =
   | "media-understanding"
   | "image-generation"
   | "web-search"
+  | "mcp-server"
   | "channel";
 
 export type PluginInspectShape =
@@ -235,7 +236,10 @@ export function buildPluginDiagnosticsReport(params?: PluginReportParams): Plugi
   return buildPluginReport(params, true);
 }
 
-function buildCapabilityEntries(plugin: PluginRegistry["plugins"][number]) {
+function buildCapabilityEntries(
+  plugin: PluginRegistry["plugins"][number],
+  mcpServerNames: string[],
+) {
   return [
     { kind: "cli-backend" as const, ids: plugin.cliBackendIds ?? [] },
     { kind: "text-inference" as const, ids: plugin.providerIds },
@@ -245,8 +249,41 @@ function buildCapabilityEntries(plugin: PluginRegistry["plugins"][number]) {
     { kind: "media-understanding" as const, ids: plugin.mediaUnderstandingProviderIds },
     { kind: "image-generation" as const, ids: plugin.imageGenerationProviderIds },
     { kind: "web-search" as const, ids: plugin.webSearchProviderIds },
+    { kind: "mcp-server" as const, ids: mcpServerNames },
     { kind: "channel" as const, ids: plugin.channelIds },
   ].filter((entry) => entry.ids.length > 0);
+}
+
+function buildNativeMcpInspectEntries(
+  plugin: PluginRegistry["plugins"][number],
+  report: PluginStatusReport,
+): PluginInspectReport["mcpServers"] {
+  const entries = new Map<string, PluginInspectReport["mcpServers"][number]>();
+
+  for (const name of plugin.mcpServerNames ?? []) {
+    const normalized = name.trim();
+    if (!normalized) {
+      continue;
+    }
+    entries.set(normalized, {
+      name: normalized,
+      hasStdioTransport: true,
+    });
+  }
+
+  for (const entry of report.mcpServers.filter((entry) => entry.pluginId === plugin.id)) {
+    const normalized = entry.name.trim();
+    if (!normalized) {
+      continue;
+    }
+    entries.set(normalized, {
+      name: normalized,
+      hasStdioTransport:
+        typeof entry.server.command === "string" && entry.server.command.trim().length > 0,
+    });
+  }
+
+  return [...entries.values()].toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 function deriveInspectShape(params: {
@@ -305,7 +342,7 @@ export function buildPluginInspectReport(params: {
     return null;
   }
 
-  const capabilities = buildCapabilityEntries(plugin);
+  const nativeMcpServers = buildNativeMcpInspectEntries(plugin, report);
   const typedHooks = report.typedHooks
     .filter((entry) => entry.pluginId === plugin.id)
     .map((entry) => ({
@@ -326,23 +363,9 @@ export function buildPluginInspectReport(params: {
       names: [...entry.names],
       optional: entry.optional,
     }));
-  const diagnostics = report.diagnostics.filter((entry) => entry.pluginId === plugin.id);
-  const policyEntry = normalizePluginsConfig(config.plugins).entries[plugin.id];
-  const capabilityCount = capabilities.length;
-  const shape = deriveInspectShape({
-    capabilityCount,
-    typedHookCount: typedHooks.length,
-    customHookCount: customHooks.length,
-    toolCount: tools.length,
-    commandCount: plugin.commands.length,
-    cliCount: plugin.cliCommands.length,
-    serviceCount: plugin.services.length,
-    gatewayMethodCount: plugin.gatewayMethods.length,
-    httpRouteCount: plugin.httpRoutes,
-  });
 
   // Populate MCP server info for bundle-format plugins with a known rootDir.
-  let mcpServers: PluginInspectReport["mcpServers"] = [];
+  let mcpServers: PluginInspectReport["mcpServers"] = nativeMcpServers;
   if (plugin.format === "bundle" && plugin.bundleFormat && plugin.rootDir) {
     const mcpSupport = inspectBundleMcpRuntimeSupport({
       pluginId: plugin.id,
@@ -360,6 +383,24 @@ export function buildPluginInspectReport(params: {
       })),
     ];
   }
+  const capabilities = buildCapabilityEntries(
+    plugin,
+    mcpServers.map((entry) => entry.name),
+  );
+  const diagnostics = report.diagnostics.filter((entry) => entry.pluginId === plugin.id);
+  const policyEntry = normalizePluginsConfig(config.plugins).entries[plugin.id];
+  const capabilityCount = capabilities.length;
+  const shape = deriveInspectShape({
+    capabilityCount,
+    typedHookCount: typedHooks.length,
+    customHookCount: customHooks.length,
+    toolCount: tools.length,
+    commandCount: plugin.commands.length,
+    cliCount: plugin.cliCommands.length,
+    serviceCount: plugin.services.length,
+    gatewayMethodCount: plugin.gatewayMethods.length,
+    httpRouteCount: plugin.httpRoutes,
+  });
 
   // Populate LSP server info for bundle-format plugins with a known rootDir.
   let lspServers: PluginInspectReport["lspServers"] = [];

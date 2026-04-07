@@ -23,6 +23,7 @@ import { normalizePluginHttpPath } from "./http-path.js";
 import { findOverlappingPluginHttpRoute } from "./http-route-overlap.js";
 import { registerPluginInteractiveHandler } from "./interactive-registry.js";
 import type { PluginManifestContracts } from "./manifest.js";
+import { normalizePluginRegisteredMcpServerConfig } from "./mcp-servers.js";
 import {
   getRegisteredMemoryEmbeddingProvider,
   type MemoryEmbeddingProviderAdapter,
@@ -56,6 +57,8 @@ import type {
   OpenClawPluginCliRegistrar,
   OpenClawPluginCommandDefinition,
   PluginConversationBindingResolvedEvent,
+  OpenClawPluginMcpServerConfig,
+  OpenClawPluginMcpServerRegistration,
   OpenClawPluginHttpRouteAuth,
   OpenClawPluginHttpRouteMatch,
   OpenClawPluginHttpRouteHandler,
@@ -96,6 +99,8 @@ export type PluginToolRegistration = {
   source: string;
   rootDir?: string;
 };
+
+export type PluginMcpServerRegistration = OpenClawPluginMcpServerRegistration;
 
 export type PluginCliRegistration = {
   pluginId: string;
@@ -272,6 +277,7 @@ export type PluginRecord = {
   musicGenerationProviderIds: string[];
   webFetchProviderIds: string[];
   webSearchProviderIds: string[];
+  mcpServerNames?: string[];
   memoryEmbeddingProviderIds: string[];
   gatewayMethods: string[];
   cliCommands: string[];
@@ -289,6 +295,7 @@ export type PluginRecord = {
 export type PluginRegistry = {
   plugins: PluginRecord[];
   tools: PluginToolRegistration[];
+  mcpServers: PluginMcpServerRegistration[];
   hooks: PluginHookRegistration[];
   typedHooks: TypedPluginHookRegistration[];
   channels: PluginChannelRegistration[];
@@ -379,6 +386,58 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
       factory,
       names: normalized,
       optional,
+      source: record.source,
+      rootDir: record.rootDir,
+    });
+  };
+
+  const registerMcpServer = (
+    record: PluginRecord,
+    rawName: string,
+    server: OpenClawPluginMcpServerConfig,
+  ) => {
+    const name = rawName.trim();
+    if (!name) {
+      pushDiagnostic({
+        level: "warn",
+        pluginId: record.id,
+        source: record.source,
+        message: "MCP server registration missing name",
+      });
+      return;
+    }
+    const normalized = normalizePluginRegisteredMcpServerConfig({
+      name,
+      server,
+      rootDir: record.rootDir,
+    });
+    if (!normalized.ok) {
+      pushDiagnostic({
+        level: "warn",
+        pluginId: record.id,
+        source: record.source,
+        message: normalized.error,
+      });
+      return;
+    }
+    const existing = registry.mcpServers.find((entry) => entry.name === name);
+    if (existing) {
+      pushDiagnostic({
+        level: "error",
+        pluginId: record.id,
+        source: record.source,
+        message: `MCP server already registered: ${name} (${existing.pluginId})`,
+      });
+      return;
+    }
+    if (!record.mcpServerNames?.includes(name)) {
+      record.mcpServerNames = [...(record.mcpServerNames ?? []), name];
+    }
+    registry.mcpServers.push({
+      pluginId: record.id,
+      pluginName: record.name,
+      name,
+      server: normalized.server,
       source: record.source,
       rootDir: record.rootDir,
     });
@@ -1229,6 +1288,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
         ...(registrationMode === "full"
           ? {
               registerTool: (tool, opts) => registerTool(record, tool, opts),
+              registerMcpServer: (name, server) => registerMcpServer(record, name, server),
               registerHook: (events, handler, opts) =>
                 registerHook(record, events, handler, opts, params.config),
               registerHttpRoute: (routeParams) => registerHttpRoute(record, routeParams),
@@ -1447,6 +1507,7 @@ export function createPluginRegistry(registryParams: PluginRegistryParams) {
     createApi,
     pushDiagnostic,
     registerTool,
+    registerMcpServer,
     registerChannel,
     registerProvider,
     registerCliBackend,
